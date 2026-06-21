@@ -75,7 +75,7 @@
             </form>
           </section>
 
-          <section class="panel list-panel" aria-labelledby="listTitle">
+          <section class="panel list-panel" id="listPanel" aria-labelledby="listTitle">
             <div class="panel-head list-head">
               <div>
                 <h2 id="listTitle">赔付处理台</h2>
@@ -99,6 +99,18 @@
               </div>
             </div>
             <div id="claimList" class="claim-list" aria-live="polite"></div>
+          </section>
+
+          <section class="panel detail-panel" id="detailPanel" aria-labelledby="detailTitle" hidden>
+            <div class="panel-head detail-head">
+              <div>
+                <button class="back-btn" id="backToList">← 返回列表</button>
+                <h2 id="detailTitle">申请详情</h2>
+                <p id="detailSubtitle" class="detail-subtitle"></p>
+              </div>
+              <span class="status-pill" id="detailStatusPill"></span>
+            </div>
+            <div id="detailContent" class="detail-content"></div>
           </section>
         </div>
       </section>

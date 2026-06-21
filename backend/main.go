@@ -132,17 +132,20 @@ func (s *claimStore) claimsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *claimStore) claimHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPatch {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
 	id := strings.TrimPrefix(r.URL.Path, "/api/claims/")
 	id = strings.TrimSpace(id)
 	if id == "" || strings.Contains(id, "/") {
 		writeError(w, http.StatusNotFound, "claim not found")
 		return
 	}
-	s.resolveClaim(w, r, id)
+	switch r.Method {
+	case http.MethodGet:
+		s.getClaim(w, r, id)
+	case http.MethodPatch:
+		s.resolveClaim(w, r, id)
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
 }
 
 func (s *claimStore) listClaims(w http.ResponseWriter, r *http.Request) {
@@ -223,6 +226,19 @@ func (s *claimStore) createClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, claim)
+}
+
+func (s *claimStore) getClaim(w http.ResponseWriter, r *http.Request, id string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, claim := range s.claims {
+		if claim.ID == id {
+			writeJSON(w, http.StatusOK, claim)
+			return
+		}
+	}
+	writeError(w, http.StatusNotFound, "claim not found")
 }
 
 func (s *claimStore) resolveClaim(w http.ResponseWriter, r *http.Request, id string) {

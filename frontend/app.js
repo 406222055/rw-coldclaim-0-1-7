@@ -14,6 +14,8 @@ const statusLabels = {
 
 const state = {
   claims: [],
+  currentClaim: null,
+  currentView: "list",
 };
 
 const claimForm = document.querySelector("#claimForm");
@@ -22,6 +24,13 @@ const claimList = document.querySelector("#claimList");
 const statusFilter = document.querySelector("#statusFilter");
 const eventFilter = document.querySelector("#eventFilter");
 const template = document.querySelector("#claimTemplate");
+const listPanel = document.querySelector("#listPanel");
+const detailPanel = document.querySelector("#detailPanel");
+const detailTitle = document.querySelector("#detailTitle");
+const detailSubtitle = document.querySelector("#detailSubtitle");
+const detailStatusPill = document.querySelector("#detailStatusPill");
+const detailContent = document.querySelector("#detailContent");
+const backToList = document.querySelector("#backToList");
 
 claimForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -59,6 +68,206 @@ claimForm.addEventListener("submit", async (event) => {
 statusFilter.addEventListener("change", loadClaims);
 eventFilter.addEventListener("change", loadClaims);
 
+backToList.addEventListener("click", () => {
+  navigateToList();
+});
+
+window.addEventListener("hashchange", handleRoute);
+
+function handleRoute() {
+  const hash = window.location.hash;
+  const match = hash.match(/^#\/claim\/(.+)$/);
+  if (match) {
+    const id = decodeURIComponent(match[1]);
+    showDetailView(id);
+  } else {
+    showListView();
+  }
+}
+
+function navigateToList() {
+  if (window.location.hash) {
+    history.pushState(null, "", window.location.pathname + window.location.search);
+    handleRoute();
+  }
+}
+
+function navigateToDetail(id) {
+  const hash = `#/claim/${encodeURIComponent(id)}`;
+  if (window.location.hash !== hash) {
+    history.pushState(null, "", hash);
+    handleRoute();
+  }
+}
+
+function showListView() {
+  state.currentView = "list";
+  state.currentClaim = null;
+  listPanel.hidden = false;
+  detailPanel.hidden = true;
+  loadClaims();
+}
+
+async function showDetailView(id) {
+  state.currentView = "detail";
+  listPanel.hidden = true;
+  detailPanel.hidden = false;
+  renderDetailLoading();
+  try {
+    const claim = await fetchClaim(id);
+    state.currentClaim = claim;
+    renderDetail(claim);
+  } catch (error) {
+    state.currentClaim = null;
+    renderDetailError(error.message);
+  }
+}
+
+async function fetchClaim(id) {
+  const response = await fetch(`/api/claims/${encodeURIComponent(id)}`);
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || "加载失败");
+  }
+  return result;
+}
+
+function renderDetailLoading() {
+  detailTitle.textContent = "申请详情";
+  detailSubtitle.textContent = "";
+  detailStatusPill.textContent = "";
+  detailStatusPill.className = "status-pill";
+  detailContent.innerHTML = `<div class="detail-loading">加载中...</div>`;
+}
+
+function renderDetailError(message) {
+  detailTitle.textContent = "申请不存在";
+  detailSubtitle.textContent = "";
+  detailStatusPill.textContent = "";
+  detailStatusPill.className = "status-pill";
+  detailContent.innerHTML = `
+    <div class="detail-error">
+      <h3>无法查看申请</h3>
+      <p>${escapeHTML(message)}</p>
+      <button class="primary-action" id="errorBackBtn" style="margin-top:16px;min-width:120px;">返回列表</button>
+    </div>
+  `;
+  const backBtn = detailContent.querySelector("#errorBackBtn");
+  if (backBtn) {
+    backBtn.addEventListener("click", navigateToList);
+  }
+}
+
+function renderDetail(claim) {
+  detailTitle.textContent = `${claim.shipmentNo} · ${claim.storeName}`;
+  detailSubtitle.textContent = `${eventLabels[claim.eventType]} · ${claim.contactName} · ${formatTime(claim.createdAt)}`;
+
+  detailStatusPill.textContent = statusLabels[claim.status];
+  detailStatusPill.className = `status-pill status-${claim.status}`;
+
+  detailContent.innerHTML = "";
+
+  const amountBlock = document.createElement("div");
+  amountBlock.className = "detail-amount";
+  amountBlock.innerHTML = `
+    <strong>${formatMoney(claim.requestedAmount)}</strong>
+    <small>申诉金额</small>
+  `;
+  detailContent.append(amountBlock);
+
+  const descSection = document.createElement("div");
+  descSection.className = "detail-section";
+  descSection.innerHTML = `
+    <h3>异常说明</h3>
+    <p class="detail-desc">${escapeHTML(claim.description)}</p>
+  `;
+  detailContent.append(descSection);
+
+  const infoSection = document.createElement("div");
+  infoSection.className = "detail-section";
+  infoSection.innerHTML = `
+    <h3>详细信息</h3>
+    <div class="detail-grid">
+      <div class="detail-item">
+        <strong>到货温度</strong>
+        <span>${claim.temperatureCelsius.toFixed(1)} C</span>
+      </div>
+      <div class="detail-item">
+        <strong>处理状态</strong>
+        <span>${statusLabels[claim.status]}</span>
+      </div>
+      <div class="detail-item">
+        <strong>赔付金额</strong>
+        <span>${formatMoney(claim.approvedAmount)}</span>
+      </div>
+      <div class="detail-item">
+        <strong>处理说明</strong>
+        <span>${escapeHTML(claim.handlerNote || "未处理")}</span>
+      </div>
+    </div>
+  `;
+  detailContent.append(infoSection);
+
+  if (claim.status === "pending") {
+    const resolveSection = document.createElement("div");
+    resolveSection.className = "detail-section";
+    resolveSection.innerHTML = `
+      <h3>处理申请</h3>
+      <form class="resolve-form" id="detailResolveForm">
+        <select name="status" aria-label="处理结果">
+          <option value="approved">通过赔付</option>
+          <option value="rejected">驳回申请</option>
+          <option value="more_info">补充资料</option>
+        </select>
+        <input name="approvedAmount" type="number" min="0" max="100000" step="0.01" placeholder="赔付金额">
+        <input name="handlerNote" maxlength="300" placeholder="处理说明" required>
+        <button type="submit">保存处理</button>
+      </form>
+    `;
+    detailContent.append(resolveSection);
+
+    const form = resolveSection.querySelector("#detailResolveForm");
+    form.addEventListener("submit", (event) => resolveClaimDetail(event, claim.id));
+    form.elements.status.addEventListener("change", () => syncApprovedAmount(form));
+    syncApprovedAmount(form);
+  }
+}
+
+async function resolveClaimDetail(event, id) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const status = form.elements.status.value;
+  const payload = {
+    status,
+    approvedAmount: status === "approved" ? Number(form.elements.approvedAmount.value) : 0,
+    handlerNote: form.elements.handlerNote.value,
+  };
+
+  const submitBtn = form.querySelector("button[type='submit']");
+  const originalText = submitBtn.textContent;
+  submitBtn.disabled = true;
+  submitBtn.textContent = "保存中...";
+
+  try {
+    const response = await fetch(`/api/claims/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result.error || "处理失败");
+    }
+    state.currentClaim = result;
+    renderDetail(result);
+    loadClaims();
+  } catch (error) {
+    submitBtn.disabled = false;
+    submitBtn.textContent = originalText;
+    alert(error.message);
+  }
+}
+
 async function loadClaims() {
   const query = new URLSearchParams();
   if (statusFilter.value) query.set("status", statusFilter.value);
@@ -90,6 +299,7 @@ function renderClaims() {
 
   state.claims.forEach((claim) => {
     const node = template.content.firstElementChild.cloneNode(true);
+    node.classList.add("clickable");
     node.querySelector("h3").textContent = `${claim.shipmentNo} · ${claim.storeName}`;
     node.querySelector(".meta").textContent = `${eventLabels[claim.eventType]} · ${claim.contactName} · ${formatTime(claim.createdAt)}`;
     node.querySelector(".amount-block strong").textContent = formatMoney(claim.requestedAmount);
@@ -111,10 +321,18 @@ function renderClaims() {
     if (claim.status !== "pending") {
       resolveForm.hidden = true;
     } else {
-      resolveForm.addEventListener("submit", (event) => resolveClaim(event, claim.id));
+      resolveForm.addEventListener("submit", (event) => {
+        event.stopPropagation();
+        resolveClaim(event, claim.id);
+      });
       resolveForm.elements.status.addEventListener("change", () => syncApprovedAmount(resolveForm));
       syncApprovedAmount(resolveForm);
     }
+
+    node.addEventListener("click", (event) => {
+      if (event.target.closest(".resolve-form")) return;
+      navigateToDetail(claim.id);
+    });
 
     claimList.append(node);
   });
@@ -210,4 +428,4 @@ function escapeHTML(value) {
   });
 }
 
-loadClaims();
+handleRoute();
