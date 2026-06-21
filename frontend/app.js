@@ -10,6 +10,7 @@ const statusLabels = {
   approved: "已通过",
   rejected: "已驳回",
   more_info: "补充资料",
+  withdrawn: "已撤回",
 };
 
 const state = {
@@ -127,6 +128,9 @@ async function fetchClaim(id) {
   const response = await fetch(`/api/claims/${encodeURIComponent(id)}`);
   const result = await response.json();
   if (!response.ok) {
+    if (response.status === 410) {
+      throw new Error("该申请已撤回，无法查看详情");
+    }
     throw new Error(result.error || "加载失败");
   }
   return result;
@@ -141,13 +145,14 @@ function renderDetailLoading() {
 }
 
 function renderDetailError(message) {
-  detailTitle.textContent = "申请不存在";
+  const isWithdrawn = message.includes("已撤回");
+  detailTitle.textContent = isWithdrawn ? "申请已撤回" : "申请不存在";
   detailSubtitle.textContent = "";
   detailStatusPill.textContent = "";
   detailStatusPill.className = "status-pill";
   detailContent.innerHTML = `
     <div class="detail-error">
-      <h3>无法查看申请</h3>
+      <h3>${isWithdrawn ? "该申请已撤回" : "无法查看申请"}</h3>
       <p>${escapeHTML(message)}</p>
       <button class="primary-action" id="errorBackBtn" style="margin-top:16px;min-width:120px;">返回列表</button>
     </div>
@@ -327,10 +332,26 @@ function renderClaims() {
       });
       resolveForm.elements.status.addEventListener("change", () => syncApprovedAmount(resolveForm));
       syncApprovedAmount(resolveForm);
+
+      const withdrawBtn = document.createElement("button");
+      withdrawBtn.type = "button";
+      withdrawBtn.className = "withdraw-btn";
+      withdrawBtn.textContent = "撤回申请";
+      withdrawBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (confirm("确认撤回该赔付申请？撤回后无法恢复。")) {
+          withdrawClaim(claim.id);
+        }
+      });
+      resolveForm.after(withdrawBtn);
     }
 
     node.addEventListener("click", (event) => {
-      if (event.target.closest(".resolve-form")) return;
+      if (event.target.closest(".resolve-form") || event.target.closest(".withdraw-btn")) return;
+      if (claim.status === "withdrawn") {
+        navigateToDetail(claim.id);
+        return;
+      }
       navigateToDetail(claim.id);
     });
 
@@ -359,6 +380,25 @@ async function resolveClaim(event, id) {
       throw new Error(result.error || "处理失败");
     }
     setMessage("处理结果已保存。", "success");
+    await loadClaims();
+  } catch (error) {
+    setMessage(error.message, "error");
+  }
+}
+
+async function withdrawClaim(id) {
+  try {
+    const response = await fetch(`/api/claims/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result.error || "撤回失败");
+    }
+    setMessage("申请已撤回。", "success");
+    if (state.currentView === "detail" && state.currentClaim && state.currentClaim.id === id) {
+      renderDetailError("该申请已撤回，无法查看详情");
+    }
     await loadClaims();
   } catch (error) {
     setMessage(error.message, "error");

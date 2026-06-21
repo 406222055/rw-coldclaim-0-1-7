@@ -294,6 +294,11 @@ textarea:focus {
   color: var(--info);
 }
 
+.status-withdrawn {
+  background: #f0f0f0;
+  color: #888;
+}
+
 .meta,
 .description {
   color: var(--muted);
@@ -492,6 +497,24 @@ textarea:focus {
 .claim-item.clickable:hover {
   box-shadow: 0 2px 8px rgba(15, 118, 110, 0.12);
   transform: translateY(-1px);
+}
+
+.withdraw-btn {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 6px 14px;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.withdraw-btn:hover {
+  background: var(--danger);
+  color: #ffffff;
 }
 
 @media (max-width: 980px) {

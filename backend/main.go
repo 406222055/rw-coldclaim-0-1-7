@@ -28,6 +28,7 @@ var (
 		"approved":  true,
 		"rejected":  true,
 		"more_info": true,
+		"withdrawn": true,
 	}
 )
 
@@ -143,6 +144,8 @@ func (s *claimStore) claimHandler(w http.ResponseWriter, r *http.Request) {
 		s.getClaim(w, r, id)
 	case http.MethodPatch:
 		s.resolveClaim(w, r, id)
+	case http.MethodDelete:
+		s.withdrawClaim(w, r, id)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
@@ -234,6 +237,10 @@ func (s *claimStore) getClaim(w http.ResponseWriter, r *http.Request, id string)
 
 	for _, claim := range s.claims {
 		if claim.ID == id {
+			if claim.Status == "withdrawn" {
+				writeError(w, http.StatusGone, "该申请已撤回")
+				return
+			}
 			writeJSON(w, http.StatusOK, claim)
 			return
 		}
@@ -264,6 +271,30 @@ func (s *claimStore) resolveClaim(w http.ResponseWriter, r *http.Request, id str
 		s.claims[i].Status = req.Status
 		s.claims[i].ApprovedAmount = req.ApprovedAmount
 		s.claims[i].HandlerNote = req.HandlerNote
+		s.claims[i].UpdatedAt = time.Now().Format(time.RFC3339)
+		if err := s.saveLocked(); err != nil {
+			writeError(w, http.StatusInternalServerError, "save claim failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, s.claims[i])
+		return
+	}
+	writeError(w, http.StatusNotFound, "claim not found")
+}
+
+func (s *claimStore) withdrawClaim(w http.ResponseWriter, r *http.Request, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for i := range s.claims {
+		if s.claims[i].ID != id {
+			continue
+		}
+		if s.claims[i].Status != "pending" {
+			writeError(w, http.StatusBadRequest, "only pending claims can be withdrawn")
+			return
+		}
+		s.claims[i].Status = "withdrawn"
 		s.claims[i].UpdatedAt = time.Now().Format(time.RFC3339)
 		if err := s.saveLocked(); err != nil {
 			writeError(w, http.StatusInternalServerError, "save claim failed")
